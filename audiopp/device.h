@@ -59,6 +59,26 @@ public:
     auto is_paused() const -> bool;
 
     //-----------------------------------------------------------------------------
+    /// Checks whether the device still plays. It stops when it goes away, such as
+    /// unplugged headphones, and on Android on any change of the audio route.
+    //-----------------------------------------------------------------------------
+    auto is_connected() const -> bool;
+
+    //-----------------------------------------------------------------------------
+    /// Checks whether sources wait through a lost device, so reconnect() finds them
+    /// where they were. Without it a lost device stops them.
+    //-----------------------------------------------------------------------------
+    auto holds_sources_on_disconnect() const -> bool;
+
+    //-----------------------------------------------------------------------------
+    /// Moves playback to the device this one was opened for, which for the default
+    /// device means the system's current default. Sources keep their state and
+    /// playback positions. Returns false when no device opens or the device lacks
+    /// ALC_SOFT_reopen_device.
+    //-----------------------------------------------------------------------------
+    auto reconnect() -> bool;
+
+    //-----------------------------------------------------------------------------
     /// Gets the id of the selected device.
     //-----------------------------------------------------------------------------
     auto get_device_id() const -> const std::string&;

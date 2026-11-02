@@ -15,6 +15,9 @@ namespace detail
 
 namespace openal
 {
+/// AL_SOFTX_hold_on_disconnect, which openal-soft does not declare in its public headers yet.
+constexpr ALenum STOP_SOURCES_ON_DISCONNECT = 0x19AB;
+
 static auto al_has_extension(ALCdevice* dev, const char* ext) -> bool
 {
     return (alcIsExtensionPresent(dev, ext) == ALC_TRUE); // ALC_TRUE
@@ -47,6 +50,12 @@ static auto al_get_strings(ALCdevice* dev, ALenum e) -> std::vector<std::string>
     }
 
     return output;
+}
+
+static auto al_device_name(ALCdevice* dev) -> std::string
+{
+    const bool can_enumerate = al_has_extension(dev, "ALC_ENUMERATE_ALL_EXT");
+    return al_get_string(dev, can_enumerate ? ALC_ALL_DEVICES_SPECIFIER : ALC_DEVICE_SPECIFIER);
 }
 
 static auto al_version() -> std::string
@@ -107,6 +116,7 @@ static auto alc_get_max_aux_slots_per_source(ALCdevice* dev) ->std::string
 } // namespace openal
 
 device_impl::device_impl(const std::string& id)
+    : requested_id_(id)
 {
     if(has_context_thread())
     {
@@ -125,16 +135,7 @@ device_impl::device_impl(const std::string& id)
         throw audio::exception("Cant open audio playback device: " + device_id_);
     }
 
-    bool can_enumerate = openal::al_has_extension(device_.get(), "ALC_ENUMERATE_ALL_EXT");
-
-    if(can_enumerate)
-    {
-        device_id_ = openal::al_get_string(device_.get(), ALC_ALL_DEVICES_SPECIFIER);
-    }
-    else
-    {
-        device_id_ = openal::al_get_string(device_.get(), ALC_DEVICE_SPECIFIER);
-    }
+    device_id_ = openal::al_device_name(device_.get());
     info() << "Selected audio playback device:";
     info() << "-- " << device_id_;
 
@@ -170,6 +171,18 @@ device_impl::device_impl(const std::string& id)
             reinterpret_cast<LPALCDEVICEPAUSESOFT>(alcGetProcAddress(device_.get(), "alcDevicePauseSOFT"));
         resume_device_ =
             reinterpret_cast<LPALCDEVICERESUMESOFT>(alcGetProcAddress(device_.get(), "alcDeviceResumeSOFT"));
+    }
+
+    if(openal::al_has_extension(device_.get(), "ALC_SOFT_reopen_device"))
+    {
+        reopen_device_ =
+            reinterpret_cast<LPALCREOPENDEVICESOFT>(alcGetProcAddress(device_.get(), "alcReopenDeviceSOFT"));
+    }
+
+    // Sources wait through a lost device and go on where they were once it reconnects, instead of stopping.
+    if(alIsExtensionPresent("AL_SOFTX_hold_on_disconnect") == AL_TRUE)
+    {
+        al_check(alDisable(openal::STOP_SOURCES_ON_DISCONNECT));
     }
 
     al_check(alDistanceModel(AL_LINEAR_DISTANCE));
@@ -226,6 +239,37 @@ void device_impl::resume()
 auto device_impl::is_paused() const -> bool
 {
     return is_paused_;
+}
+
+auto device_impl::is_connected() const -> bool
+{
+    ALCint connected = ALC_TRUE;
+    alcGetIntegerv(device_.get(), ALC_CONNECTED, 1, &connected);
+    return connected != ALC_FALSE;
+}
+
+auto device_impl::holds_sources_on_disconnect() const -> bool
+{
+    return alIsExtensionPresent("AL_SOFTX_hold_on_disconnect") == AL_TRUE &&
+           alIsEnabled(openal::STOP_SOURCES_ON_DISCONNECT) == AL_FALSE;
+}
+
+auto device_impl::reconnect() -> bool
+{
+    if(reopen_device_ == nullptr)
+    {
+        return false;
+    }
+    const auto* id = requested_id_.empty() ? nullptr : requested_id_.c_str();
+    // The call also returns true when the new device opened but failed to start; then it stays disconnected.
+    if(reopen_device_(device_.get(), id, nullptr) == ALC_FALSE || !is_connected())
+    {
+        return false;
+    }
+    device_id_ = openal::al_device_name(device_.get());
+    info() << "Reconnected audio playback device:";
+    info() << "-- " << device_id_;
+    return true;
 }
 
 auto device_impl::get_device_id() const -> const std::string&

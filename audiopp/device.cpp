@@ -60,6 +60,21 @@ auto device::is_paused() const -> bool
     return impl_ && impl_->is_paused();
 }
 
+auto device::is_connected() const -> bool
+{
+    return impl_ && impl_->is_connected();
+}
+
+auto device::holds_sources_on_disconnect() const -> bool
+{
+    return impl_ && impl_->holds_sources_on_disconnect();
+}
+
+auto device::reconnect() -> bool
+{
+    return impl_ && impl_->reconnect();
+}
+
 auto device::get_device_id() const -> const std::string&
 {
     if(impl_)

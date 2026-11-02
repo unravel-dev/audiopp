@@ -25,6 +25,10 @@ public:
     void resume();
     auto is_paused() const -> bool;
 
+    auto is_connected() const -> bool;
+    auto holds_sources_on_disconnect() const -> bool;
+    auto reconnect() -> bool;
+
     auto get_device_id() const -> const std::string&;
     auto get_version() const -> const std::string&;
     auto get_vendor() const -> const std::string&;
@@ -45,6 +49,8 @@ private:
     std::unique_ptr<ALCdevice, deleter> device_;
     std::unique_ptr<ALCcontext, deleter> context_;
 
+    /// What the device was opened for; empty for the system's default device.
+    std::string requested_id_;
     std::string device_id_;
 
     std::string version_;
@@ -54,6 +60,8 @@ private:
     /// ALC_SOFT_pause_device entry points; null when the device lacks the extension.
     LPALCDEVICEPAUSESOFT pause_device_{};
     LPALCDEVICERESUMESOFT resume_device_{};
+    /// The ALC_SOFT_reopen_device entry point; null when the device lacks the extension.
+    LPALCREOPENDEVICESOFT reopen_device_{};
     bool is_paused_{};
 };
 } // namespace detail

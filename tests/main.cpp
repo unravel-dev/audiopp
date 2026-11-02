@@ -22,6 +22,19 @@ void add_expected_info(std::vector<audio::sound_info>& infos, const std::string&
 	infos.emplace_back(expected);
 }
 
+auto make_silent_sound_data() -> audio::sound_data
+{
+	const uint32_t sample_rate = 22050;
+	audio::sound_data silent;
+	silent.info.sample_rate = sample_rate;
+	silent.info.bits_per_sample = 16;
+	silent.info.channels = 1;
+	silent.info.frames = sample_rate;
+	silent.info.duration = audio::duration_t(1.0f);
+	silent.data.assign(sample_rate * sizeof(int16_t), 0);
+	return silent;
+}
+
 int main() try
 {
 	audio::set_info_logger([](const std::string& msg) { std::cout << msg << std::endl; });
@@ -144,6 +157,29 @@ int main() try
         EXPECT(!device.is_paused());
         device.resume();
         EXPECT(!device.is_paused());
+    };
+
+    TEST_CASE("device holds sources on disconnect")
+    {
+        // The extension is experimental: this fails when an OpenAL Soft update renames it, which would
+        // otherwise bring back stopped sources without any other test noticing.
+        audio::device device;
+        EXPECT(device.holds_sources_on_disconnect());
+    };
+
+    TEST_CASE("device reconnect keeps a playing source")
+    {
+        audio::device device;
+        EXPECT(device.is_connected());
+        audio::sound sound(make_silent_sound_data());
+        audio::source source;
+        source.bind(sound);
+        source.set_loop(true);
+        source.play();
+        EXPECT(source.is_playing());
+        EXPECT(device.reconnect());
+        EXPECT(device.is_connected());
+        EXPECT(source.is_playing());
     };
 
 
