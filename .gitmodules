@@ -4,3 +4,7 @@
 [submodule "3rdparty/openal-soft/openal-soft"]
 	path = 3rdparty/openal-soft/openal-soft
 	url = https://github.com/kcat/openal-soft.git
+[submodule "3rdparty/oboe"]
+	path = 3rdparty/oboe
+	url = https://github.com/google/oboe.git
+	shallow = true

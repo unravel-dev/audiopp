@@ -17,6 +17,12 @@ endif()
 #if(MINGW)
 #	set( ALSOFT_STATIC_LIBGCC ON CACHE BOOL "Force -static-libgcc for static GCC runtimes" FORCE)
 #endif()
+# Android plays through Oboe, which drives AAudio. Without Oboe openal-soft would quietly fall back to
+# OpenSL ES, which Google has deprecated, so a missing checkout fails the build instead.
+if(ANDROID)
+    set( OBOE_SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/../oboe CACHE STRING "Source directory for Oboe." FORCE)
+    set( ALSOFT_REQUIRE_OBOE ON CACHE BOOL "Require Oboe backend" FORCE)
+endif()
 
 add_subdirectory( openal-soft )
 
