@@ -1,91 +1,52 @@
 #include "source.h"
+#include "impl/device_impl.h"
 #include "impl/source_impl.h"
-#include <cassert>
-#include "logger.h"
 
 namespace audio
 {
 source::source()
-    : impl_(std::make_unique<detail::source_impl>())
+    : impl_(detail::get_active_device().create_source())
 {
 }
 
-source::~source()
-{
-    bound_effects_visitor([this](effect* e)
-    {
-        e->remove_dead_source(*this);
-    });
-}
+source::~source() = default;
 
-source::source(source&& rhs) noexcept
-{
-    move(std::move(rhs));
-}
+source::source(source&& rhs) noexcept = default;
 
-source& source::operator=(source&& rhs) noexcept
-{
-    if (this != &rhs)
-    {
-        bound_effects_visitor([this](effect* e)
-        {
-            e->remove_dead_source(*this);
-        });
-        move(std::move(rhs));
-    }
-
-    return *this;
-}
+source& source::operator=(source&& rhs) noexcept = default;
 
 void source::play()
 {
-    if (is_waiting())
+    if(is_valid())
     {
-        return;
+        impl_->play();
     }
-    request(&detail::source_impl::play, &effect::request_play);
 }
 
 void source::stop()
 {
-    if (is_waiting())
-    {
-        return;
-    }
-    request(&detail::source_impl::stop, &effect::request_stop);
-}
-
-void source::force_stop()
-{
     if(is_valid())
     {
-        bound_effects_visitor([this](effect* e)
-        {
-            e->force_stop(*this);
-        });
-        assert(!is_waiting());
         impl_->stop();
     }
 }
 
+void source::force_stop()
+{
+    stop();
+}
+
 void source::pause()
 {
-    if (is_waiting())
+    if(is_valid())
     {
-        return;
+        impl_->pause();
     }
-
-    request(&detail::source_impl::pause, &effect::request_pause);
 }
 
 void source::resume()
 {
-    if (is_waiting())
-    {
-        return;
-    }
-
-    request(&detail::source_impl::play, &effect::request_resume);
+    play();
 }
 
 void source::mute()
@@ -149,19 +110,10 @@ auto source::is_looping() const -> bool
     return false;
 }
 
-auto source::is_waiting() const -> bool
-{
-    return has_pending_request_;
-}
-
 void source::set_loop(bool on)
 {
     if(is_valid())
     {
-        bound_effects_visitor([this, on](effect* e)
-        {
-            e->loop_state_changes(*this, on);
-        });
         impl_->set_loop(on);
     }
 }
@@ -242,11 +194,6 @@ void source::set_playback_position(duration_t offset)
     if(is_valid())
     {
         impl_->set_playback_position(float(offset.count()));
-
-        bound_effects_visitor([this](effect* e)
-        {
-            e->playback_position_changed(*this);
-        });
     }
 }
 
@@ -283,26 +230,37 @@ auto source::is_valid() const -> bool
     return impl_ && impl_->is_valid();
 }
 
-auto source::has_bound(effect& e) const -> bool
+auto source::add_effect(effect& e, const effect_send& send) -> bool
 {
-    return bound_effects_.find(&e) != bound_effects_.end();
+    return is_valid() && e.impl_ && impl_->add_effect(*e.impl_, send);
 }
 
-auto source::has_bound_effect() const -> bool
+void source::remove_effect(effect& e)
 {
-    return !bound_effects_.empty();
+    if(is_valid() && e.impl_)
+    {
+        impl_->remove_effect(*e.impl_);
+    }
 }
 
-void source::update(duration_t dt)
+auto source::has_effect(const effect& e) const -> bool
 {
-    if (is_valid())
+    return is_valid() && e.impl_ && impl_->has_effect(*e.impl_);
+}
+
+void source::set_direct_filter(const filter_settings& filter)
+{
+    if(is_valid())
+    {
+        impl_->set_direct_filter(filter);
+    }
+}
+
+void source::update(duration_t /*dt*/)
+{
+    if(is_valid())
     {
         impl_->update_stream();
-
-        bound_effects_visitor([this, dt](effect* e)
-        {
-            e->update(*this, dt);
-        });
     }
 }
 
@@ -324,15 +282,9 @@ auto source::get_bound_sound_info() const -> const sound_info&
 
 void source::bind(const sound& snd)
 {
-    if(is_valid())
+    if(is_valid() && snd.impl_)
     {
-        if(impl_->bind(snd.impl_.get()))
-        {
-            bound_effects_visitor([this](effect* e)
-            {
-                e->sound_changed(*this);
-            });
-        }
+        impl_->bind(*snd.impl_);
     }
 }
 
@@ -352,109 +304,6 @@ auto source::has_bound_sound() const -> bool
     }
 
     return false;
-}
-
-void source::move(source&& rhs) noexcept
-{
-    rhs.bound_effects_visitor([this, rhs_addr = &rhs](effect* e)
-    {
-        e->change_source_address(rhs_addr, this);
-    });
-
-    impl_ = std::move(rhs.impl_);
-
-    assert(!is_iterating_bound_effects_ && !rhs.is_iterating_bound_effects_);
-    bound_effects_ = std::move(rhs.bound_effects_);
-    has_pending_request_ = rhs.has_pending_request_;
-    ready_effects_count_ = rhs.ready_effects_count_;
-    is_iterating_bound_effects_ = rhs.is_iterating_bound_effects_;
-}
-
-void source::bind_effect(effect* e) noexcept
-{
-    assert(e);
-    assert(!is_iterating_bound_effects_);
-    bound_effects_.insert(e);
-}
-
-void source::unbind_effect(effect* e) noexcept
-{
-    assert(!is_iterating_bound_effects_);
-    bound_effects_.erase(e);
-}
-
-void source::change_effect_address(effect* from, effect* to) noexcept
-{
-    assert(from && to);
-    auto it = bound_effects_.find(from);
-    if (it != bound_effects_.end())
-    {
-        assert(!is_iterating_bound_effects_);
-        bound_effects_.erase(it);
-        assert(bound_effects_.find(to) == bound_effects_.end());
-        bound_effects_.insert(to);
-    }
-}
-
-void source::remove_dead_effect(effect* e) noexcept
-{
-    assert(!is_iterating_bound_effects_);
-    bound_effects_.erase(e);
-}
-
-void source::request(void (detail::source_impl::*request)() const,
-                     void (effect::*effect_request)(source &, const effect::callback &)) noexcept
-{
-    assert(request && effect_request);
-    if (has_pending_request_)
-    {
-        audio::error() << "Calling play/stop/pause/resume on source which is already waiting for such operation to finish";
-        return;
-    }
-
-    if(is_valid())
-    {
-        if (bound_effects_.empty())
-        {
-            (impl_.get()->*request)();
-            return;
-        }
-
-        ready_effects_count_ = 0;
-        has_pending_request_ = true;
-
-        auto ready = [request, effects_count = bound_effects_.size()](source& src) {
-            // do not capture 'this'
-            // because it could be called later and the source might have been moved
-            ++src.ready_effects_count_;
-            if (src.ready_effects_count_ >= effects_count)
-            {
-                if (src.is_valid())
-                {
-                    (src.impl_.get()->*request)();
-                }
-
-                src.has_pending_request_ = false;
-            }
-        };
-
-        bound_effects_visitor([this, ready, effect_request](effect* e)
-        {
-            (e->*effect_request)(*this, ready);
-        });
-    }
-}
-
-template<typename F>
-void source::bound_effects_visitor(F&& func) noexcept(noexcept(std::forward<F>(func)(std::declval<effect*>())))
-{
-    assert(!is_iterating_bound_effects_);
-    is_iterating_bound_effects_ = true;
-    for (auto& effect : bound_effects_)
-    {
-        std::forward<F>(func)(effect);
-    }
-    is_iterating_bound_effects_ = false;
 }
 
 } // namespace audio

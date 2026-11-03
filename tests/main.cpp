@@ -1,3 +1,5 @@
+#include "test_helpers.h"
+
 #include <audiopp/library.h>
 #include <audiopp/loaders/loader.h>
 #include <suitepp/suite.hpp>
@@ -22,24 +24,20 @@ void add_expected_info(std::vector<audio::sound_info>& infos, const std::string&
 	infos.emplace_back(expected);
 }
 
-auto make_silent_sound_data() -> audio::sound_data
+int main(int argc, char** argv) try
 {
-	const uint32_t sample_rate = 22050;
-	audio::sound_data silent;
-	silent.info.sample_rate = sample_rate;
-	silent.info.bits_per_sample = 16;
-	silent.info.channels = 1;
-	silent.info.frames = sample_rate;
-	silent.info.duration = audio::duration_t(1.0f);
-	silent.data.assign(sample_rate * sizeof(int16_t), 0);
-	return silent;
-}
-
-int main() try
-{
-	audio::set_info_logger([](const std::string& msg) { std::cout << msg << std::endl; });
-	audio::set_trace_logger([](const std::string& msg) { std::cout << msg << std::endl; });
 	audio::set_error_logger([](const std::string& msg) { std::cout << "[error] " << msg << std::endl; });
+
+	if(argc > 1 && std::string(argv[1]) == "--bench")
+	{
+		test::run_bench();
+		return 0;
+	}
+	if(argc > 1 && std::string(argv[1]) == "--bench-realtime")
+	{
+		test::run_realtime_bench();
+		return 0;
+	}
 
 	std::vector<audio::sound_info> infos;
 
@@ -105,11 +103,6 @@ int main() try
 		}
 	}
 
-
-
-
-	std::vector<audio::sound_data> loaded_sounds;
-
 	for(const auto& expected : infos)
 	{
 		TEST_CASE("loading " + expected.id)
@@ -121,101 +114,25 @@ int main() try
 			EXPECT(loaded.info.bits_per_sample == expected.bits_per_sample);
 			EXPECT(loaded.info.sample_rate == expected.sample_rate);
 			EXPECT(loaded.info.channels == expected.channels);
-
-			if(err.empty())
-			{
-				// audio::info() << to_string(data.info);
-				loaded_sounds.emplace_back(std::move(loaded));
-			}
 		};
 	}
 
-    auto playback_devices = audio::device::enumerate_playback_devices();
-    if(playback_devices.empty())
-    {
-        return 0;
-    }
+	const auto backends = audio::get_available_backends();
+	for(const auto backend : backends)
+	{
+		test::run_backend_tests(backend, data_path);
+		test::run_effect_tests(backend);
+	}
+	if(backends.size() > 1)
+	{
+		test::run_parity_tests();
+		test::run_effect_parity_tests();
+	}
 
-
-    TEST_CASE("device init")
-    {
-		audio::device::print_devices();
-		// initialize the audio device
-
-        EXPECT_NOTHROWS(audio::device device);
-	};
-
-    TEST_CASE("device pause and resume")
-    {
-        audio::device device;
-        EXPECT(!device.is_paused());
-        EXPECT(device.pause());
-        EXPECT(device.is_paused());
-        EXPECT(device.pause());
-        EXPECT(device.is_paused());
-        device.resume();
-        EXPECT(!device.is_paused());
-        device.resume();
-        EXPECT(!device.is_paused());
-    };
-
-    TEST_CASE("device holds sources on disconnect")
-    {
-        // The extension is experimental: this fails when an OpenAL Soft update renames it, which would
-        // otherwise bring back stopped sources without any other test noticing.
-        audio::device device;
-        EXPECT(device.holds_sources_on_disconnect());
-    };
-
-    TEST_CASE("device reconnect keeps a playing source")
-    {
-        audio::device device;
-        EXPECT(device.is_connected());
-        audio::sound sound(make_silent_sound_data());
-        audio::source source;
-        source.bind(sound);
-        source.set_loop(true);
-        source.play();
-        EXPECT(source.is_playing());
-        EXPECT(device.reconnect());
-        EXPECT(device.is_connected());
-        EXPECT(source.is_playing());
-    };
-
-
-//    audio::device device;
-//    for(auto& data : loaded_sounds)
-//    {
-//        TEST_CASE("playback " + data.info.id)
-//        {
-//            auto code = [&]() {
-//                // creating large internal buffer and uploading it at once
-//                // can be slow so we can stream it in chunks if we want to
-//                bool stream = false;
-//                audio::sound sound(std::move(data), stream);
-
-//                audio::source source;
-//                source.bind(sound);
-//                source.play();
-
-//                while(source.is_playing())
-//                {
-//                    std::this_thread::sleep_for(16067us);
-
-//                    // you can also append more data to the sound at any time
-//                    // std::vector<uint8_t> some_next_chunk = ;
-//                    // sound.append_chunk(std::move(some_next_chunk));
-
-//                    source.update(16067us);
-//                }
-//            };
-
-//            EXPECT_NOTHROWS(code());
-//        };
-//    }
 	return 0;
 }
 catch(const audio::exception& e)
 {
 	audio::error() << e.what();
+	return 1;
 }

@@ -29,7 +29,8 @@ public:
     void set_volume(float volume);
 
     //-----------------------------------------------------------------------------
-    /// The listener location in three dimensional space.
+    /// The listener location in three dimensional space. Space is left-handed: a
+    /// listener facing +z with +y up has +x on its right.
     //-----------------------------------------------------------------------------
     void set_position(const float3& position);
 

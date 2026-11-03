@@ -1,7 +1,9 @@
 #pragma once
 
 #include "../sound_info.h"
-#include <al.h>
+
+#include <cstdint>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -11,50 +13,55 @@ namespace detail
 {
 class source_impl;
 
+//-----------------------------------------------------------------------------
+/// A sound's samples and who plays them. It needs no device: a sound can be made
+/// before one opens, and a backend prepares what it needs at the first bind.
+//-----------------------------------------------------------------------------
 class sound_impl
 {
 public:
-    using native_handle_type = ALuint;
+    /// What a backend keeps per sound. A sound bound on one device is not bound on a
+    /// later one: a backend may let go of the samples once it has its own copy.
+    class backend_data
+    {
+    public:
+        virtual ~backend_data() = default;
+    };
 
-    sound_impl();
+    sound_impl(std::vector<std::uint8_t>&& samples, sound_info&& info, bool stream);
     ~sound_impl();
-    sound_impl(std::vector<std::uint8_t>&& buffer, sound_info&& info, bool stream = false);
 
-    sound_impl(sound_impl&& rhs) = delete;
-    sound_impl& operator=(sound_impl&& rhs) = delete;
     sound_impl(const sound_impl& rhs) = delete;
     sound_impl& operator=(const sound_impl& rhs) = delete;
 
     auto is_valid() const -> bool;
-    auto native_handles() const -> const std::vector<native_handle_type>&;
-    auto upload_chunk() -> bool;
-    auto append_chunk(std::vector<uint8_t>&& data) -> bool;
+    auto is_stream() const -> bool;
     auto get_info() const -> const sound_info&;
-    auto get_byte_size_for(duration_t desired_duration) const -> size_t;
+
+    auto get_samples() -> std::vector<std::uint8_t>&;
+
+    auto get_backend_data() const -> backend_data*;
+    void set_backend_data(std::unique_ptr<backend_data> data);
+
+    void add_source(source_impl* source);
+    void remove_source(source_impl* source);
+    auto get_sources() const -> std::vector<source_impl*>;
 
 private:
-    friend class source_impl;
-
-    auto upload_chunk(size_t desired_size) -> bool;
-    auto upload_until(size_t desired_size) -> bool;
-    void bind_to_source(source_impl* source);
-    void unbind_from_source(source_impl* source);
     void unbind_from_all_sources();
 
-    /// created buffer handles
-    std::vector<native_handle_type> handles_;
-    /// transient data valid until the audio is being streamed from memory
-    std::vector<std::uint8_t> data_;
-    /// offset into the data buffer to upload from
-    size_t data_offset_{0};
-    /// the sound info
+    /// The samples, until a backend no longer needs them.
+    std::vector<std::uint8_t> samples_;
     sound_info info_;
-    /// openal doesn't let us destroy sounds that are
-    /// bound, so we have to keep this bookkeeping
-    std::mutex mutex_;
-    std::vector<source_impl*> bound_to_sources_;
+    bool is_valid_{};
+    bool is_stream_{};
 
-    bool stream_{};
+    mutable std::mutex mutex_;
+    /// non owning
+    std::vector<source_impl*> sources_;
+
+    /// After sources_: every source lets go of it before it goes.
+    std::unique_ptr<backend_data> backend_data_;
 };
 } // namespace detail
 } // namespace audio

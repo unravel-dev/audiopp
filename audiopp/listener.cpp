@@ -1,10 +1,11 @@
 #include "listener.h"
+#include "impl/device_impl.h"
 #include "impl/listener_impl.h"
 
 namespace audio
 {
 listener::listener()
-    : impl_(std::make_unique<detail::listener_impl>())
+    : impl_(detail::get_active_device().create_listener())
 {
 }
 

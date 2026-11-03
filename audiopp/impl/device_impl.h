@@ -1,68 +1,67 @@
 #pragma once
+
+#include "../backend.h"
+
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
-#include <vector>
-
-#include <alc.h>
-#include <alext.h>
 
 namespace audio
 {
 namespace detail
 {
+class effect_impl;
+class listener_impl;
+class source_impl;
+
+//-----------------------------------------------------------------------------
+/// What a backend does for audio::device. It also makes the objects that belong
+/// to the device, so that sources, listeners and effects need no argument to say
+/// which backend they play on.
+//-----------------------------------------------------------------------------
 class device_impl
 {
 public:
-    device_impl(const std::string& id = {});
-    ~device_impl();
+    virtual ~device_impl() = default;
 
-    void enable();
-    void disable();
+    virtual auto get_backend() const -> backend_type = 0;
 
-    auto is_valid() const -> bool;
+    virtual void enable() = 0;
+    virtual void disable() = 0;
+    virtual auto is_valid() const -> bool = 0;
 
-    auto pause() -> bool;
-    void resume();
-    auto is_paused() const -> bool;
+    virtual auto pause() -> bool = 0;
+    virtual void resume() = 0;
+    virtual auto is_paused() const -> bool = 0;
 
-    auto is_connected() const -> bool;
-    auto holds_sources_on_disconnect() const -> bool;
-    auto reconnect() -> bool;
+    virtual auto is_connected() const -> bool = 0;
+    virtual auto holds_sources_on_disconnect() const -> bool = 0;
+    virtual auto reconnect() -> bool = 0;
 
-    auto get_device_id() const -> const std::string&;
-    auto get_version() const -> const std::string&;
-    auto get_vendor() const -> const std::string&;
-    auto get_extensions() const -> const std::string&;
+    virtual auto render(float* output, std::size_t frames) -> bool = 0;
+    virtual auto get_sample_rate() const -> std::uint32_t = 0;
+    virtual auto get_channels() const -> std::uint32_t = 0;
 
-    static auto enumerate_playback_devices() -> std::vector<std::string>;
-    static auto enumerate_capture_devices() -> std::vector<std::string>;
-    static auto default_playback_device() -> std::string;
-    static auto default_capture_device() -> std::string;
+    virtual auto get_device_id() const -> const std::string& = 0;
+    virtual auto get_version() const -> const std::string& = 0;
+    virtual auto get_vendor() const -> const std::string& = 0;
+    virtual auto get_extensions() const -> const std::string& = 0;
 
-private:
-    struct deleter
-    {
-        void operator()(ALCdevice* obj);
-        void operator()(ALCcontext* obj);
-    };
-
-    std::unique_ptr<ALCdevice, deleter> device_;
-    std::unique_ptr<ALCcontext, deleter> context_;
-
-    /// What the device was opened for; empty for the system's default device.
-    std::string requested_id_;
-    std::string device_id_;
-
-    std::string version_;
-    std::string vendor_;
-    std::string extensions_;
-
-    /// ALC_SOFT_pause_device entry points; null when the device lacks the extension.
-    LPALCDEVICEPAUSESOFT pause_device_{};
-    LPALCDEVICERESUMESOFT resume_device_{};
-    /// The ALC_SOFT_reopen_device entry point; null when the device lacks the extension.
-    LPALCREOPENDEVICESOFT reopen_device_{};
-    bool is_paused_{};
+    virtual auto create_source() -> std::unique_ptr<source_impl> = 0;
+    virtual auto create_listener() -> std::unique_ptr<listener_impl> = 0;
+    virtual auto create_effect() -> std::unique_ptr<effect_impl> = 0;
 };
+
+//-----------------------------------------------------------------------------
+/// Sets the device new sources, listeners and effects belong to.
+//-----------------------------------------------------------------------------
+void set_active_device(device_impl* device) noexcept;
+
+//-----------------------------------------------------------------------------
+/// Gets the open device. Throws audio::exception when none is open.
+//-----------------------------------------------------------------------------
+auto get_active_device() -> device_impl&;
+
 } // namespace detail
 } // namespace audio

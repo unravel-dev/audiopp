@@ -1,98 +1,111 @@
 #pragma once
 
-#include "effects/builtin_effect_impl.h"
-#include "../types.h"
+#include "../effect.h"
 #include "../sound_info.h"
-#include "al.h"
+#include "../types.h"
+
+#include <array>
+#include <cstddef>
 #include <cstdint>
-#include <unordered_map>
-#include <set>
 
 namespace audio
 {
-
-class effect;
-
 namespace detail
 {
+class effect_impl;
 class sound_impl;
 
+/// How many effects one source can send to at once.
+constexpr std::size_t max_effect_sends = 3;
+
+//-----------------------------------------------------------------------------
+/// What a backend does for audio::source. The base remembers the source's effect
+/// sends, so each backend only applies them; its destructor calls remove_all_effects.
+//-----------------------------------------------------------------------------
 class source_impl
 {
 public:
-    using native_handle_type = ALuint;
-    source_impl();
-    ~source_impl();
+    virtual ~source_impl() = default;
 
-    source_impl(source_impl&& rhs) = delete;
-    source_impl& operator=(source_impl&& rhs) = delete;
+    source_impl() = default;
     source_impl(const source_impl& rhs) = delete;
     source_impl& operator=(const source_impl& rhs) = delete;
 
-    auto bind(sound_impl* sound) -> bool;
-    auto has_bound_sound() const -> bool;
-    void unbind();
+    virtual auto is_valid() const -> bool = 0;
 
-    void set_loop(bool on) const;
-    void set_volume(float volume) const;
-    void set_pitch(float pitch) const;
-    void set_position(const float3& position) const;
-    void set_velocity(const float3& velocity) const;
-    void set_orientation(const float3& direction, const float3& up) const;
+    virtual auto bind(sound_impl& sound) -> bool = 0;
+    virtual void unbind() = 0;
+    virtual auto has_bound_sound() const -> bool = 0;
+    virtual auto get_bound_sound_uid() const -> uintptr_t = 0;
+    virtual auto get_bound_sound_info() const -> const sound_info& = 0;
 
-    void set_volume_rolloff(float rolloff) const;
-    void set_distance(float mind, float maxd) const;
-    void set_source_relative(bool relative) const;
-    auto is_source_relative() const -> bool;
-    void set_playback_position(float seconds);
-    auto get_volume() const -> float;
-    auto get_pitch() const -> float;
-    auto get_playback_position() const -> float;
-    auto get_playback_duration() const -> float;
+    virtual void set_loop(bool on) = 0;
+    virtual auto is_looping() const -> bool = 0;
+    virtual void set_volume(float volume) = 0;
+    virtual auto get_volume() const -> float = 0;
+    virtual void set_pitch(float pitch) = 0;
+    virtual auto get_pitch() const -> float = 0;
+    virtual void set_position(const float3& position) = 0;
+    virtual void set_velocity(const float3& velocity) = 0;
+    virtual void set_orientation(const float3& direction, const float3& up) = 0;
+    virtual void set_volume_rolloff(float rolloff) = 0;
+    virtual void set_distance(float mind, float maxd) = 0;
+    virtual void set_source_relative(bool relative) = 0;
+    virtual auto is_source_relative() const -> bool = 0;
 
-    void play() const;
-    void stop() const;
-    void pause() const;
-    auto is_playing() const -> bool;
-    auto is_paused() const -> bool;
-    auto is_stopped() const -> bool;
-    auto is_valid() const -> bool;
-    auto is_looping() const -> bool;
+    virtual void set_playback_position(float seconds) = 0;
+    virtual auto get_playback_position() const -> float = 0;
+    virtual auto get_playback_duration() const -> float = 0;
 
-    void mute() const;
-    void unmute() const;
-    auto is_muted() const -> bool;
+    virtual void play() = 0;
+    virtual void stop() = 0;
+    virtual void pause() = 0;
+    virtual auto is_playing() const -> bool = 0;
+    virtual auto is_paused() const -> bool = 0;
+    virtual auto is_stopped() const -> bool = 0;
 
-    auto update_stream() -> bool;
-    auto native_handle() const -> native_handle_type;
-    auto get_bound_sound_uid() const -> uintptr_t;
-    auto get_bound_sound_info() const -> const sound_info&;
+    virtual void mute() = 0;
+    virtual void unmute() = 0;
+    virtual auto is_muted() const -> bool = 0;
 
-    void enqueue_buffers(const native_handle_type* handles, size_t count) const;
-    void unqueue_buffers() const;
+    virtual void update_stream() = 0;
+    virtual void set_direct_filter(const filter_settings& filter) = 0;
 
-    auto get_queued_buffers() const -> size_t;
+    /// Adds a send, or changes it when this effect already has one. False when no send is free.
+    auto add_effect(effect_impl& effect, const effect_send& send) -> bool;
+    void remove_effect(effect_impl& effect);
+    auto has_effect(const effect_impl& effect) const -> bool;
 
-    auto bind_source_aux_slot_to_effect(builtin_effect_impl* effect) -> bool;
-    void unbind_source_aux_slot(builtin_effect_impl* effect);
+protected:
+    /// Applies a send: a null effect ends it. Only the base calls this.
+    virtual void apply_effect_send(std::size_t index, effect_impl* effect, const effect_send& send) = 0;
+
+    /// Ends every send. A backend calls it first in its destructor.
+    void remove_all_effects();
+
+    auto get_effect_send(std::size_t index) const -> effect_impl*
+    {
+        return sends_[index].effect;
+    }
+
+    auto get_effect_send_settings(std::size_t index) const -> const effect_send&
+    {
+        return sends_[index].settings;
+    }
+
 private:
-    void bind_sound(sound_impl* sound);
-    void unbind_sound();
+    friend class effect_impl;
 
-    using slot_type = ALint;
+    struct send_slot
+    {
+        /// non owning
+        effect_impl* effect{};
+        effect_send settings{};
+    };
 
-    auto request_slot() -> slot_type;
+    void clear_send(std::size_t index);
 
-    std::set<slot_type> free_slots_;
-    slot_type next_free_slot_{};
-    std::unordered_map<builtin_effect_impl*, slot_type> effect_to_slot_;
-
-    /// non owning
-    sound_impl* bound_sound_ = nullptr;
-
-    native_handle_type handle_ = 0;
-    mutable float muted_volume_{1.0f};
-    mutable bool muted_{};
+    std::array<send_slot, max_effect_sends> sends_{};
 };
 } // namespace detail
 } // namespace audio

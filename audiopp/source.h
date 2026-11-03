@@ -1,10 +1,8 @@
 #pragma once
 
-#include "effects/effect.h"
+#include "effect.h"
 #include "sound.h"
 #include "types.h"
-
-#include <unordered_set>
 
 namespace audio
 {
@@ -12,7 +10,6 @@ namespace audio
 namespace detail
 {
 class source_impl;
-class builtin_effect_impl;
 }
 
 //-----------------------------------------------------------------------------
@@ -65,7 +62,9 @@ public:
     void set_pitch(float pitch) const;
 
     //-----------------------------------------------------------------------------
-    /// The source location in three dimensional space.
+    /// The source location in three dimensional space. Space is left-handed: a
+    /// listener facing +z with +y up has +x on its right. A source relative to the
+    /// listener counts from it, with +z in front of it and +x on its right.
     //-----------------------------------------------------------------------------
     void set_position(const float3& position) const;
 
@@ -141,7 +140,7 @@ public:
     void stop();
 
     //-----------------------------------------------------------------------------
-    /// Stop a Source immediately without notifying the effects.
+    /// Stop a Source immediately.
     //-----------------------------------------------------------------------------
     void force_stop();
 
@@ -196,23 +195,28 @@ public:
     auto is_valid() const -> bool;
 
     //-----------------------------------------------------------------------------
-    /// Checks whether a source is waiting for
-    /// start/stop/pause/resume operation to complete.
+    /// Sends this source's sound to an effect as well as playing it, after its volume
+    /// and distance attenuation. Sending to the same effect again changes the send.
+    /// A source can send to three effects at once: returns false past that.
     //-----------------------------------------------------------------------------
-    auto is_waiting() const -> bool;
+    auto add_effect(effect& e, const effect_send& send = {}) -> bool;
 
     //-----------------------------------------------------------------------------
-    /// Checks if it's bound to the effect.
+    /// Ends the send to an effect, whose tail rings on.
     //-----------------------------------------------------------------------------
-    auto has_bound(effect& e) const -> bool;
+    void remove_effect(effect& e);
 
     //-----------------------------------------------------------------------------
-    /// Checks if it's bound to any effect.
+    /// Checks whether this source sends to the effect.
     //-----------------------------------------------------------------------------
-    auto has_bound_effect() const -> bool;
+    auto has_effect(const effect& e) const -> bool;
 
     //-----------------------------------------------------------------------------
-    /// Updates the source's, e.g. the attached effects.
+    /// Shapes the sound this source plays directly, leaving its effect sends alone.
+    //-----------------------------------------------------------------------------
+    void set_direct_filter(const filter_settings& filter);
+
+    //-----------------------------------------------------------------------------
     /// Updates the sound stream.
     //-----------------------------------------------------------------------------
     void update(duration_t dt);
@@ -234,27 +238,6 @@ public:
     auto get_bound_sound_info() const -> const sound_info&;
 
 private:
-    friend class detail::builtin_effect_impl;
-    friend class effect;
-
-    void move(source&& rhs) noexcept;
-
-    void bind_effect(effect* effect) noexcept;
-    void unbind_effect(effect* effect) noexcept;
-    void change_effect_address(effect* from, effect* to) noexcept;
-    void remove_dead_effect(effect* e) noexcept;
-
-    void request(void (detail::source_impl::*request)() const,
-                 void (effect::*effect_request)(source&, const effect::callback&)) noexcept;
-
-    template<typename F>
-    void bound_effects_visitor(F&& func) noexcept(noexcept(std::forward<F>(func)(std::declval<effect*>())));
-
-    bool has_pending_request_{};
-    bool is_iterating_bound_effects_{};
-    size_t ready_effects_count_{};
-    std::unordered_set<effect*> bound_effects_;
-
     /// pimpl idiom
     std::unique_ptr<detail::source_impl> impl_;
 };

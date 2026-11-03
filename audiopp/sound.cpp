@@ -31,14 +31,6 @@ auto sound::get_info() const -> const sound_info&
     return empty;
 }
 
-void sound::append_chunk(std::vector<uint8_t>&& data)
-{
-    if(impl_)
-    {
-        impl_->append_chunk(std::move(data));
-    }
-}
-
 auto sound::uid() const -> uintptr_t
 {
     return reinterpret_cast<uintptr_t>(impl_.get());

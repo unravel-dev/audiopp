@@ -5,6 +5,20 @@ include(CTest)
 
 option(BUILD_AUDIOPP_SHARED "Build as a shared library." ON)
 option(BUILD_AUDIOPP_TESTS "Build the tests" ON)
+option(AUDIOPP_WITH_OPENAL "Build the OpenAL Soft backend." ON)
+option(AUDIOPP_WITH_MINIAUDIO "Build the miniaudio backend." ON)
+set(AUDIOPP_DEFAULT_BACKEND "openal" CACHE STRING "The backend a device opens with unless it asks for another: openal or miniaudio.")
+set_property(CACHE AUDIOPP_DEFAULT_BACKEND PROPERTY STRINGS openal miniaudio)
+
+if(NOT AUDIOPP_WITH_OPENAL AND NOT AUDIOPP_WITH_MINIAUDIO)
+    message(FATAL_ERROR "audiopp needs at least one backend: turn on AUDIOPP_WITH_OPENAL or AUDIOPP_WITH_MINIAUDIO.")
+endif()
+# A default this build does not hold falls back to the backend it does.
+if(AUDIOPP_DEFAULT_BACKEND STREQUAL "openal" AND NOT AUDIOPP_WITH_OPENAL)
+    set(AUDIOPP_DEFAULT_BACKEND "miniaudio" CACHE STRING "" FORCE)
+elseif(AUDIOPP_DEFAULT_BACKEND STREQUAL "miniaudio" AND NOT AUDIOPP_WITH_MINIAUDIO)
+    set(AUDIOPP_DEFAULT_BACKEND "openal" CACHE STRING "" FORCE)
+endif()
 
 if(BUILD_AUDIOPP_TESTS)
 	if(NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)

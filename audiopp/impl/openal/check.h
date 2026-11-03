@@ -1,10 +1,12 @@
 #pragma once
-#include <thread>
 
 namespace audio
 {
 
 namespace detail
+{
+
+namespace openal
 {
 
 ////////////////////////////////////////////////////////////
@@ -14,9 +16,9 @@ namespace detail
 #define al_check(expr)                                                                                       \
     do                                                                                                       \
     {                                                                                                        \
-        audio::detail::al_check_preconditions();                                                             \
+        audio::detail::check_context_thread();                                                               \
         expr;                                                                                                \
-        audio::detail::al_check_error(__FILE__, __LINE__, #expr);                                            \
+        audio::detail::openal::al_check_error(__FILE__, __LINE__, #expr);                                    \
     } while(false)
 
 ////////////////////////////////////////////////////////////
@@ -27,10 +29,10 @@ namespace detail
 /// \param expression The evaluated expression as a string
 ///
 ////////////////////////////////////////////////////////////
-void set_context_thread(const std::thread::id& id) noexcept;
-auto has_context_thread() noexcept -> bool;
-void al_check_preconditions();
 void al_check_error(const char* file, unsigned int line, const char* expression);
 
+} // namespace openal
 } // namespace detail
 } // namespace audio
+
+#include "../thread_check.h"
